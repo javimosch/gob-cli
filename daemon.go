@@ -25,10 +25,16 @@ func startDaemon(port int) {
 		os.Exit(1)
 	}
 
-	// Pass through master password via env so the forked process inherits it
+	// Pass through env vars so the forked process inherits them
 	env := os.Environ()
 	if masterPassword != "" {
 		env = append(env, "GOB_CLI_PASSWORD="+masterPassword)
+	}
+	if u := os.Getenv("GOB_CLI_USER"); u != "" {
+		env = append(env, "GOB_CLI_USER="+u)
+	}
+	if b := os.Getenv("GOB_CLI_BIND"); b != "" {
+		env = append(env, "GOB_CLI_BIND="+b)
 	}
 
 	args := []string{execPath, "start"}

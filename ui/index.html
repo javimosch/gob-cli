@@ -7,65 +7,97 @@
   <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
   <script src="https://cdn.tailwindcss.com"></script>
 </head>
-<body class="bg-gray-900 text-gray-100 min-h-screen">
-  <div id="app" class="p-6 max-w-4xl mx-auto">
-    <header class="mb-8">
-      <h1 class="text-3xl font-bold text-emerald-400">gob-cli</h1>
-      <p class="text-gray-400 text-sm mt-1">Go Backups — scheduled rsync + encrypted zip archiver</p>
+<body class="bg-gray-950 text-gray-100 min-h-screen">
+  <div id="app" class="p-6 max-w-6xl mx-auto">
+    <header class="mb-6 flex items-center justify-between">
+      <div>
+        <h1 class="text-3xl font-bold text-emerald-400">gob-cli</h1>
+        <p class="text-gray-500 text-sm mt-1">Go Backups &mdash; scheduled rsync + encrypted zip archiver</p>
+      </div>
+      <div class="flex items-center gap-3 text-sm">
+        <span v-if="authEnabled" class="text-yellow-400 text-xs bg-yellow-400/10 px-2 py-1 rounded">Auth</span>
+        <span class="text-gray-500">v{{ version }}</span>
+        <span :class="statusClass" class="font-medium">{{ statusText }}</span>
+      </div>
     </header>
 
-    <div class="grid gap-4 mb-8">
-      <div class="bg-gray-800 rounded-lg p-4 border border-gray-700">
-        <div class="flex justify-between items-center">
-          <span class="text-gray-400">Status</span>
-          <span :class="statusClass">{{ statusText }}</span>
-        </div>
+    <!-- Status bar -->
+    <div class="grid grid-cols-4 gap-3 mb-6 text-sm">
+      <div class="bg-gray-900 rounded-lg p-3 border border-gray-800">
+        <span class="text-gray-500 block">Uptime</span>
+        <span class="font-mono text-emerald-300">{{ uptime }}</span>
       </div>
-      <div class="bg-gray-800 rounded-lg p-4 border border-gray-700">
-        <div class="flex justify-between items-center">
-          <span class="text-gray-400">Version</span>
-          <span class="font-mono">{{ version }}</span>
-        </div>
+      <div class="bg-gray-900 rounded-lg p-3 border border-gray-800">
+        <span class="text-gray-500 block">Backups</span>
+        <span class="text-2xl font-bold text-emerald-400">{{ configCount }}</span>
       </div>
-      <div class="bg-gray-800 rounded-lg p-4 border border-gray-700">
-        <div class="flex justify-between items-center">
-          <span class="text-gray-400">Uptime</span>
-          <span class="font-mono">{{ uptime }}</span>
-        </div>
+      <div class="bg-gray-900 rounded-lg p-3 border border-gray-800">
+        <span class="text-gray-500 block">Archives</span>
+        <span class="text-2xl font-bold text-emerald-400">{{ totalArchives }}</span>
       </div>
-      <div class="bg-gray-800 rounded-lg p-4 border border-gray-700">
-        <div class="flex justify-between items-center">
-          <span class="text-gray-400">Configured Backups</span>
-          <span class="text-emerald-400 font-bold text-xl">{{ configCount }}</span>
+      <div class="bg-gray-900 rounded-lg p-3 border border-gray-800">
+        <span class="text-gray-500 block">Total Size</span>
+        <span class="font-mono text-emerald-300">{{ totalSizeFormatted }}</span>
+      </div>
+    </div>
+
+    <!-- Backup targets -->
+    <div v-if="backups.length" class="space-y-4">
+      <div v-for="b in backups" :key="b.name" class="bg-gray-900 rounded-lg border border-gray-800 overflow-hidden">
+        <!-- Header -->
+        <div class="p-4 flex items-center justify-between border-b border-gray-800"
+             @click="b._expanded = !b._expanded" style="cursor:pointer">
+          <div class="flex items-center gap-3">
+            <span class="text-lg">{{ b._expanded ? '▼' : '▶' }}</span>
+            <div>
+              <h3 class="font-semibold text-emerald-300">{{ b.name }}</h3>
+              <p class="text-gray-500 text-xs mt-0.5">{{ b.source }} &rarr; {{ b.dest }}</p>
+            </div>
+          </div>
+          <div class="flex items-center gap-3 text-xs">
+            <span :class="b.enabled ? 'text-emerald-400' : 'text-gray-600'">{{ b.enabled ? 'Enabled' : 'Disabled' }}</span>
+            <span class="text-gray-500">Retention: {{ b.retention }}</span>
+            <span class="text-gray-500">{{ b.archives.length }} archive(s)</span>
+          </div>
+        </div>
+
+        <!-- Archives list -->
+        <div v-show="b._expanded" class="divide-y divide-gray-800">
+          <div v-if="!b.archives.length" class="p-6 text-center text-gray-600 text-sm">
+            No archives yet. The next scheduled backup will create one.
+          </div>
+          <div v-for="a in b.archives" :key="a.name"
+               class="flex items-center justify-between px-4 py-3 hover:bg-gray-800/50 text-sm">
+            <div class="flex items-center gap-3">
+              <span class="text-gray-500">📦</span>
+              <div>
+                <span class="font-mono text-gray-300">{{ a.name }}</span>
+                <div class="text-gray-500 text-xs mt-0.5">
+                  <span v-if="a.timestamp">{{ formatTimestamp(a.timestamp) }}</span>
+                  <span v-if="a.sha" class="ml-2 font-mono">SHA: {{ a.sha }}</span>
+                  <span class="ml-2">{{ formatSize(a.size) }}</span>
+                </div>
+              </div>
+            </div>
+            <a :href="'/api/backups/' + b.name + '/' + a.name"
+               class="px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium transition-colors"
+               target="_blank">
+              Download
+            </a>
+          </div>
         </div>
       </div>
     </div>
 
-    <div v-if="backups.length" class="mb-8">
-      <h2 class="text-xl font-semibold mb-4 text-emerald-300">Backup Targets</h2>
-      <div v-for="b in backups" :key="b.name" class="bg-gray-800 rounded-lg p-4 border border-gray-700 mb-2">
-        <div class="flex justify-between items-start">
-          <div>
-            <h3 class="font-medium text-emerald-300">{{ b.name }}</h3>
-            <p class="text-gray-400 text-sm mt-1">{{ b.source }} → {{ b.dest }}</p>
-          </div>
-          <span :class="b.enabled ? 'text-emerald-400' : 'text-gray-500'" class="text-xs uppercase font-bold">
-            {{ b.enabled ? 'Enabled' : 'Disabled' }}
-          </span>
-        </div>
-        <div class="flex gap-4 mt-2 text-xs text-gray-500">
-          <span>Retention: {{ b.retention }}</span>
-          <span>Password: {{ b.password_set ? '✓ Set' : '○ Not set' }}</span>
-        </div>
-      </div>
-    </div>
-    <div v-else class="text-gray-500 text-center py-8 border border-dashed border-gray-700 rounded-lg">
-      No backups configured. Add entries to ~/.config/gob-cli/config.json
+    <!-- Empty state -->
+    <div v-else class="text-center py-16 border border-dashed border-gray-800 rounded-lg">
+      <p class="text-gray-500 text-lg mb-2">No backups configured</p>
+      <p class="text-gray-600 text-sm">Add entries to <code class="text-emerald-400">~/.config/gob-cli/config.json</code></p>
     </div>
   </div>
 
   <script>
-    const { createApp, ref, onMounted } = Vue;
+    const { createApp, ref, computed, onMounted } = Vue;
 
     createApp({
       setup() {
@@ -73,32 +105,79 @@
         const version = ref('');
         const uptime = ref('');
         const configCount = ref(0);
+        const authEnabled = ref(false);
         const backups = ref([]);
-
         const statusClass = ref('text-yellow-400');
 
-        const fetchStatus = async () => {
+        const totalArchives = computed(() =>
+          backups.value.reduce((sum, b) => sum + (b.archives?.length || 0), 0)
+        );
+
+        const totalSizeFormatted = computed(() => {
+          const bytes = backups.value.reduce((sum, b) =>
+            sum + (b.archives || []).reduce((s, a) => s + a.size, 0), 0
+          );
+          return formatSize(bytes);
+        });
+
+        const fetchData = async () => {
           try {
-            const res = await fetch('/api/status');
-            const data = await res.json();
-            statusText.value = data.status;
-            version.value = data.version;
-            uptime.value = data.uptime;
-            configCount.value = data.config_count;
-            backups.value = data.backups || [];
-            statusClass.value = data.status === 'running' ? 'text-emerald-400' : 'text-red-400';
+            const [statusRes, backupsRes] = await Promise.all([
+              fetch('/api/status'),
+              fetch('/api/backups')
+            ]);
+            const s = await statusRes.json();
+            const b = await backupsRes.json();
+
+            statusText.value = s.status;
+            version.value = s.version;
+            uptime.value = s.uptime;
+            configCount.value = s.config_count;
+            authEnabled.value = s.auth_enabled;
+            statusClass.value = s.status === 'running' ? 'text-emerald-400' : 'text-red-400';
+
+            backups.value = (b || []).map(bb => ({ ...bb, _expanded: true }));
           } catch (e) {
             statusText.value = 'Offline';
             statusClass.value = 'text-red-400';
           }
         };
 
+        const formatTimestamp = (ts) => {
+          if (!ts) return '';
+          // ts format: 20260611_204456
+          try {
+            const year = ts.slice(0,4);
+            const month = ts.slice(4,6);
+            const day = ts.slice(6,8);
+            const hour = ts.slice(9,11);
+            const min = ts.slice(11,13);
+            const sec = ts.slice(13,15);
+            return `${year}-${month}-${day} ${hour}:${min}:${sec}`;
+          } catch(e) {
+            return ts;
+          }
+        };
+
+        const formatSize = (bytes) => {
+          if (!bytes) return '0 B';
+          const units = ['B', 'KB', 'MB', 'GB'];
+          let i = 0;
+          let size = bytes;
+          while (size >= 1024 && i < units.length - 1) {
+            size /= 1024;
+            i++;
+          }
+          return size.toFixed(i === 0 ? 0 : 1) + ' ' + units[i];
+        };
+
         onMounted(() => {
-          fetchStatus();
-          setInterval(fetchStatus, 10000);
+          fetchData();
+          setInterval(fetchData, 15000);
         });
 
-        return { statusText, version, uptime, configCount, backups, statusClass };
+        return { statusText, version, uptime, configCount, authEnabled, backups, statusClass,
+                 totalArchives, totalSizeFormatted, formatTimestamp, formatSize };
       }
     }).mount('#app');
   </script>

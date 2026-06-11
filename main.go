@@ -6,7 +6,7 @@ import (
 	"os"
 )
 
-const Version = "0.1.0"
+const Version = "0.2.0"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -39,14 +39,26 @@ func handleStart() {
 	port := startCmd.Int("port", 0, "Port for HTTP status server (0 = disabled)")
 	daemon := startCmd.Bool("daemon", false, "Run as daemon in background")
 	password := startCmd.String("password", "", "Master password for zip encryption (overrides env/config)")
+	bind := startCmd.String("bind", "", "Bind address (default 127.0.0.1, use 0.0.0.0 for all interfaces)")
+	user := startCmd.String("user", "", "Basic auth username for the UI")
 	startCmd.Parse(os.Args[2:])
 
 	if *password != "" {
 		masterPassword = *password
 	}
-
 	if pw := os.Getenv("GOB_CLI_PASSWORD"); pw != "" && masterPassword == "" {
 		masterPassword = pw
+	}
+
+	// Apply env overrides for bind/user if not set via flags
+	if *bind != "" {
+		os.Setenv("GOB_CLI_BIND", *bind)
+	}
+	if *user != "" {
+		os.Setenv("GOB_CLI_USER", *user)
+	}
+	if envUser := os.Getenv("GOB_CLI_USER"); envUser != "" {
+		os.Setenv("GOB_CLI_USER", envUser)
 	}
 
 	if *daemon {
@@ -82,19 +94,32 @@ func printHelp() {
 	fmt.Println("  help        Show this help")
 	fmt.Println()
 	fmt.Println("Start Options:")
-	fmt.Println("  -port int       HTTP status server port (0 = disabled, default 0)")
+	fmt.Println("  -port int       HTTP server port (default 0 = disabled)")
+	fmt.Println("  -bind addr      Bind address (default 127.0.0.1, use 0.0.0.0 for all)")
 	fmt.Println("  -daemon         Run as daemon in background")
 	fmt.Println("  -password str   Master password for zip encryption")
+	fmt.Println("  -user str       Basic auth username for UI")
 	fmt.Println()
 	fmt.Println("Environment:")
 	fmt.Println("  GOB_CLI_PASSWORD   Master password for zip encryption")
+	fmt.Println("  GOB_CLI_BIND       Bind address (overrides --bind)")
+	fmt.Println("  GOB_CLI_USER       Basic auth username")
 	fmt.Println()
 	fmt.Println("Config:")
 	fmt.Println("  ~/.config/gob-cli/config.json   JSON backup definitions")
 	fmt.Println()
+	fmt.Println("UI Endpoints (when -port is set):")
+	fmt.Println("  GET /                          Web UI to browse/download backups")
+	fmt.Println("  GET /api/backups               List all backups + archives")
+	fmt.Println("  GET /api/backups/{name}        List archives for a backup")
+	fmt.Println("  GET /api/backups/{name}/{file}  Download an archive")
+	fmt.Println()
 	fmt.Println("Examples:")
 	fmt.Println("  gob-cli start")
-	fmt.Println("  gob-cli start -daemon")
+	fmt.Println("  gob-cli start -port 8080")
+	fmt.Println("  gob-cli start -port 8080 -bind 0.0.0.0")
+	fmt.Println("  gob-cli start -port 8080 -user admin")
+	fmt.Println("  gob-cli start -daemon -port 8080 -user admin")
 	fmt.Println("  gob-cli start -daemon -password 'mysecret'")
 	fmt.Println("  gob-cli stop")
 	fmt.Println("  gob-cli status")
