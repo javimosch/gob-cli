@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
-	"path/filepath"
 	"sync"
 	"time"
 )
@@ -21,11 +20,21 @@ var (
 )
 
 type Status struct {
-	Status    string `json:"status"`
-	Port      int    `json:"port"`
-	Uptime    string `json:"uptime"`
-	Version   string `json:"version"`
-	StartTime time.Time `json:"start_time"`
+	Status      string       `json:"status"`
+	Uptime      string       `json:"uptime"`
+	Version     string       `json:"version"`
+	StartTime   time.Time    `json:"start_time"`
+	ConfigCount int          `json:"config_count"`
+	Backups     []BackupInfo `json:"backups,omitempty"`
+}
+
+type BackupInfo struct {
+	Name      string `json:"name"`
+	Source    string `json:"source"`
+	Dest      string `json:"dest"`
+	Retention int    `json:"retention"`
+	Enabled   bool   `json:"enabled"`
+	PasswordSet bool `json:"password_set"`
 }
 
 var serverStatus Status
@@ -33,34 +42,53 @@ var serverStatus Status
 func startServer(port int) {
 	serverStatus = Status{
 		Status:    "running",
-		Port:      port,
 		Version:   Version,
 		StartTime: time.Now(),
 	}
 
+	// Load config for initial status
+	if cfg, err := LoadConfig(); err == nil {
+		serverStatus.ConfigCount = len(cfg.Backups)
+		for _, b := range cfg.Backups {
+			serverStatus.Backups = append(serverStatus.Backups, BackupInfo{
+				Name:      b.Name,
+				Source:    b.Source,
+				Dest:      b.Dest,
+				Retention: b.Retention,
+				Enabled:   b.Enabled,
+				PasswordSet: b.Password != "" || masterPassword != "",
+			})
+		}
+	}
+
+	// Start the scheduler
+	globalScheduler.Start()
+
 	mux := http.NewServeMux()
 
-	// API endpoints (agent-first: JSON responses)
+	// API endpoints
 	mux.HandleFunc("/api/status", handleStatusAPI)
 	mux.HandleFunc("/api/health", handleHealthAPI)
 
-	// Static UI files from embedded filesystem
-	uiSub, _ := fs.Sub(uiFiles, "ui")
-	fileServer := http.FileServer(http.FS(uiSub))
-	mux.Handle("/", fileServer)
+	if port > 0 {
+		// Serve UI only when port is explicitly set
+		uiSub, _ := fs.Sub(uiFiles, "ui")
+		fileServer := http.FileServer(http.FS(uiSub))
+		mux.Handle("/", fileServer)
 
-	server = &http.Server{
-		Addr:    fmt.Sprintf(":%d", port),
-		Handler: mux,
-	}
-
-	log.Printf("Server starting on http://localhost:%d", port)
-	log.Printf("UI available at http://localhost:%d/", port)
-	log.Printf("API available at http://localhost:%d/api/status", port)
-	log.Printf("Press Ctrl+C to stop")
-
-	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-		log.Fatalf("Server error: %v", err)
+		server = &http.Server{
+			Addr:    fmt.Sprintf(":%d", port),
+			Handler: mux,
+		}
+		log.Printf("Server starting on http://localhost:%d", port)
+		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("Server error: %v", err)
+		}
+	} else {
+		// No HTTP server — just run the scheduler in foreground
+		log.Printf("No HTTP server configured (port=0), running backup scheduler only")
+		log.Printf("Press Ctrl+C to stop")
+		select {}
 	}
 }
 
@@ -69,6 +97,22 @@ func handleStatusAPI(w http.ResponseWriter, r *http.Request) {
 	defer mu.Unlock()
 
 	serverStatus.Uptime = time.Since(serverStatus.StartTime).String()
+
+	// Refresh config count
+	if cfg, err := LoadConfig(); err == nil {
+		serverStatus.ConfigCount = len(cfg.Backups)
+		serverStatus.Backups = nil
+		for _, b := range cfg.Backups {
+			serverStatus.Backups = append(serverStatus.Backups, BackupInfo{
+				Name:      b.Name,
+				Source:    b.Source,
+				Dest:      b.Dest,
+				Retention: b.Retention,
+				Enabled:   b.Enabled,
+				PasswordSet: b.Password != "" || masterPassword != "",
+			})
+		}
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(serverStatus)
@@ -82,9 +126,9 @@ func handleHealthAPI(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// contentType returns the MIME type for a file path
+// contentType returns the MIME type for a file path (used for UI files).
 func contentType(path string) string {
-	ext := filepath.Ext(path)
+	ext := filepathExtension(path)
 	switch ext {
 	case ".html":
 		return "text/html"
@@ -105,4 +149,16 @@ func contentType(path string) string {
 	default:
 		return "application/octet-stream"
 	}
+}
+
+func filepathExtension(path string) string {
+	for i := len(path) - 1; i >= 0; i-- {
+		if path[i] == '.' {
+			return path[i:]
+		}
+		if path[i] == '/' {
+			break
+		}
+	}
+	return ""
 }

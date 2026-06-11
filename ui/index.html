@@ -1,37 +1,106 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>CLI UI</title>
-    
-    <!-- Vue 3 from CDN -->
-    <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
-    
-    <!-- Lucide Icons from CDN -->
-    <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
-    
-    <!-- Tailwind CSS from CDN -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    
-    <!-- App CSS -->
-    <link rel="stylesheet" href="/css/app.css">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>gob-cli - Go Backups</title>
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
 </head>
-<body class="bg-gray-50 min-h-screen">
-    <div id="app">
-        <app-layout></app-layout>
+<body class="bg-gray-900 text-gray-100 min-h-screen">
+  <div id="app" class="p-6 max-w-4xl mx-auto">
+    <header class="mb-8">
+      <h1 class="text-3xl font-bold text-emerald-400">gob-cli</h1>
+      <p class="text-gray-400 text-sm mt-1">Go Backups — scheduled rsync + encrypted zip archiver</p>
+    </header>
+
+    <div class="grid gap-4 mb-8">
+      <div class="bg-gray-800 rounded-lg p-4 border border-gray-700">
+        <div class="flex justify-between items-center">
+          <span class="text-gray-400">Status</span>
+          <span :class="statusClass">{{ statusText }}</span>
+        </div>
+      </div>
+      <div class="bg-gray-800 rounded-lg p-4 border border-gray-700">
+        <div class="flex justify-between items-center">
+          <span class="text-gray-400">Version</span>
+          <span class="font-mono">{{ version }}</span>
+        </div>
+      </div>
+      <div class="bg-gray-800 rounded-lg p-4 border border-gray-700">
+        <div class="flex justify-between items-center">
+          <span class="text-gray-400">Uptime</span>
+          <span class="font-mono">{{ uptime }}</span>
+        </div>
+      </div>
+      <div class="bg-gray-800 rounded-lg p-4 border border-gray-700">
+        <div class="flex justify-between items-center">
+          <span class="text-gray-400">Configured Backups</span>
+          <span class="text-emerald-400 font-bold text-xl">{{ configCount }}</span>
+        </div>
+      </div>
     </div>
 
-    <!-- Components (loaded as modules) -->
-    <script src="/js/components/AppLayout.js"></script>
-    <script src="/js/components/Sidebar.js"></script>
-    <script src="/js/components/StatusCard.js"></script>
-    
-    <!-- Views -->
-    <script src="/js/views/Dashboard.js"></script>
-    <script src="/js/views/Settings.js"></script>
-    
-    <!-- Main App -->
-    <script src="/js/app.js"></script>
+    <div v-if="backups.length" class="mb-8">
+      <h2 class="text-xl font-semibold mb-4 text-emerald-300">Backup Targets</h2>
+      <div v-for="b in backups" :key="b.name" class="bg-gray-800 rounded-lg p-4 border border-gray-700 mb-2">
+        <div class="flex justify-between items-start">
+          <div>
+            <h3 class="font-medium text-emerald-300">{{ b.name }}</h3>
+            <p class="text-gray-400 text-sm mt-1">{{ b.source }} → {{ b.dest }}</p>
+          </div>
+          <span :class="b.enabled ? 'text-emerald-400' : 'text-gray-500'" class="text-xs uppercase font-bold">
+            {{ b.enabled ? 'Enabled' : 'Disabled' }}
+          </span>
+        </div>
+        <div class="flex gap-4 mt-2 text-xs text-gray-500">
+          <span>Retention: {{ b.retention }}</span>
+          <span>Password: {{ b.password_set ? '✓ Set' : '○ Not set' }}</span>
+        </div>
+      </div>
+    </div>
+    <div v-else class="text-gray-500 text-center py-8 border border-dashed border-gray-700 rounded-lg">
+      No backups configured. Add entries to ~/.config/gob-cli/config.json
+    </div>
+  </div>
+
+  <script>
+    const { createApp, ref, onMounted } = Vue;
+
+    createApp({
+      setup() {
+        const statusText = ref('Loading...');
+        const version = ref('');
+        const uptime = ref('');
+        const configCount = ref(0);
+        const backups = ref([]);
+
+        const statusClass = ref('text-yellow-400');
+
+        const fetchStatus = async () => {
+          try {
+            const res = await fetch('/api/status');
+            const data = await res.json();
+            statusText.value = data.status;
+            version.value = data.version;
+            uptime.value = data.uptime;
+            configCount.value = data.config_count;
+            backups.value = data.backups || [];
+            statusClass.value = data.status === 'running' ? 'text-emerald-400' : 'text-red-400';
+          } catch (e) {
+            statusText.value = 'Offline';
+            statusClass.value = 'text-red-400';
+          }
+        };
+
+        onMounted(() => {
+          fetchStatus();
+          setInterval(fetchStatus, 10000);
+        });
+
+        return { statusText, version, uptime, configCount, backups, statusClass };
+      }
+    }).mount('#app');
+  </script>
 </body>
 </html>

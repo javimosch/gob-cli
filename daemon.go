@@ -9,8 +9,8 @@ import (
 )
 
 const (
-	pidFile = "/tmp/boilerplate-cli-ui-go-v2.pid"
-	logFile = "/tmp/boilerplate-cli-ui-go-v2.log"
+	pidFile = "/tmp/gob-cli.pid"
+	logFile = "/tmp/gob-cli.log"
 )
 
 func startDaemon(port int) {
@@ -25,7 +25,19 @@ func startDaemon(port int) {
 		os.Exit(1)
 	}
 
-	cmd := exec.Command(execPath, "start", fmt.Sprintf("-port=%d", port))
+	// Pass through master password via env so the forked process inherits it
+	env := os.Environ()
+	if masterPassword != "" {
+		env = append(env, "GOB_CLI_PASSWORD="+masterPassword)
+	}
+
+	args := []string{execPath, "start"}
+	if port > 0 {
+		args = append(args, fmt.Sprintf("-port=%d", port))
+	}
+
+	cmd := exec.Command(args[0], args[1:]...)
+	cmd.Env = env
 
 	logFileHandle, err := os.OpenFile(logFile, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
 	if err != nil {
@@ -123,11 +135,5 @@ func getExecutablePath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-
-	resolvedPath, err := filepath.EvalSymlinks(execPath)
-	if err != nil {
-		return execPath, nil
-	}
-
-	return resolvedPath, nil
+	return filepath.EvalSymlinks(execPath)
 }

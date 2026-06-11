@@ -1,5 +1,6 @@
 # Binary
-boilerplate-cli-ui-go-v2
+gob-cli
+gob-cli.exe
 
 # IDE
 .vscode/
@@ -8,4 +9,13 @@ boilerplate-cli-ui-go-v2
 # OS
 .DS_Store
 Thumbs.db
-boilerplate-cli-ui-go-v2
+
+# Env (local secrets — never commit)
+.env
+.env.*
+
+# Backup history (local data)
+gob-backups/
+
+# Temp files
+/tmp/gob-*

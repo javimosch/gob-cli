@@ -1,3 +1,3 @@
-module boilerplate-cli-ui-go-v2
+module github.com/javimosch/gob-cli
 
 go 1.21

@@ -1,423 +1,136 @@
-# AGENTS.md - Agent-First Go CLI with Embedded UI
+# gob-cli — Agent Guide
 
-This document guides AI agents in understanding, extending, and maintaining this agent-first Go CLI boilerplate.
+## Overview
 
-## Project Philosophy
+gob-cli (Go Backups) is a scheduled backup daemon that rsyncs files from remote hosts and stores them as password-protected zip archives. Runs on any Linux host with SSH key access to target machines.
 
-This boilerplate implements **agent-first CLI design**:
-
-- **JSON-by-default**: API endpoints return JSON
-- **Structured errors**: Error objects with code, type, recoverable field
-- **Output separation**: stdout for data, stderr for logs/progress
-- **Single binary**: Frontend embedded via `go:embed`, no runtime dependencies
-- **Agent-first HTTP**: JSON API at `/api/*`, UI at `/`
-
-## Project Structure
+## Architecture
 
 ```
-boilerplate-cli-ui-go-v2/
-├── main.go           # CLI entry point and command routing (max 500 LOC)
-├── server.go         # HTTP server with go:embed (max 500 LOC)
-├── daemon.go         # Process management (max 500 LOC)
-├── ui/               # Frontend (embedded at compile time)
-│   ├── index.html    # Entry point (Vue 3 CDN)
-│   ├── css/
-│   │   └── app.css   # Custom styles (max 300 LOC)
-│   └── js/
-│       ├── app.js    # Vue app initialization (max 300 LOC)
-│       ├── components/
-│       │   ├── AppLayout.js   # Main layout (max 200 LOC)
-│       │   ├── Sidebar.js     # Navigation (max 200 LOC)
-│       │   └── StatusCard.js  # Status display (max 200 LOC)
-│       └── views/
-│           ├── Dashboard.js   # Dashboard page (max 300 LOC)
-│           └── Settings.js    # Settings page (max 300 LOC)
-├── go.mod
+gob-cli
+├── main.go           # CLI entry: start|stop|status|version
+├── daemon.go         # PID file management, SIGTERM handling
+├── server.go         # Optional HTTP status API (+ embedded Vue UI)
+├── config.go         # ~/.config/gob-cli/config.json loader
+├── backup.go         # Core: rsync → SHA → zip → retention prune
+├── scheduler.go      # Hourly ticker → run all enabled backups
+├── ui/index.html     # Vue 3 status dashboard (embedded)
 ├── build.sh
-├── README.md
-└── AGENTS.md         # This file
+└── go.mod
 ```
 
-## Coding Rules
+## Key Files
 
-### File Size Limits
+| File | Purpose |
+|------|---------|
+| `main.go` | CLI parsing, --daemon, --password, -port |
+| `backup.go` | Sync source, compute SHA, create zip, enforce retention |
+| `config.go` | JSON config file at `~/.config/gob-cli/config.json` |
+| `scheduler.go` | 1-hour ticker loop |
+| `daemon.go` | Fork + PID file + signal-based stop |
+| `server.go` | `/api/status`, `/api/health` + embedded Vue UI |
 
-- **Max 500 LOC per Go file** - Split files that exceed this
-- **Max 300 LOC per Vue component/view** - Keep components focused
-- **Max 300 LOC per CSS file** - Use Tailwind for most styling
+## Config Format
 
-### Go File Organization
-
-| File | Responsibility |
-|------|----------------|
-| `main.go` | CLI commands, flag parsing, help text |
-| `server.go` | HTTP handlers, embedded filesystem, API responses |
-| `daemon.go` | PID file management, process signals, daemon lifecycle |
-
-### Frontend File Organization
-
-| Directory | Responsibility |
-|-----------|----------------|
-| `js/app.js` | Vue app creation, component registration, global provides |
-| `js/components/` | Reusable UI components (layout, navigation, cards) |
-| `js/views/` | Page-level components tied to routes |
-| `css/` | Custom CSS that Tailwind can't handle |
-
-### Naming Conventions
-
-- **Go files**: `snake_case.go`
-- **Go functions**: `PascalCase` exported, `camelCase` private
-- **Vue components**: `PascalCase.js` (matches component name)
-- **CSS classes**: Tailwind utilities + `kebab-case` for custom
-
-## Key Pattern: `go:embed`
-
-This boilerplate uses Go's embed directive to include frontend files in the binary:
-
-```go
-//go:embed ui/*
-var uiFiles embed.FS
-```
-
-**How it works:**
-1. All files under `ui/` are embedded at compile time
-2. `http.FileServer` serves them as if they were on disk
-3. Single binary output - no runtime file dependencies
-
-**Development workflow:**
-- Edit files in `ui/`
-- Run `go run .` (files re-embed each run)
-- Or serve from disk for faster iteration (see README)
-
-## Adding New Views
-
-### 1. Create View File
-
-```javascript
-// ui/js/views/MyView.js
-const MyView = {
-    template: `
-        <div>
-            <h2 class="text-2xl font-bold text-gray-900">My View</h2>
-            <!-- Your content -->
-        </div>
-    `,
-    setup() {
-        // Vue 3 Composition API
-        const data = Vue.ref(null);
-        
-        Vue.onMounted(async () => {
-            const res = await fetch('/api/my-endpoint');
-            data.value = await res.json();
-        });
-        
-        return { data };
+```json
+{
+  "backups": [
+    {
+      "name": "my-backup",
+      "source": "host:/remote/path",
+      "dest": "/local/dir",
+      "method": "rsync",
+      "password": "zip-encryption-password",
+      "retention": 7,
+      "schedule": "@hourly",
+      "enabled": true
     }
-};
-```
-
-### 2. Register in app.js
-
-```javascript
-// ui/js/app.js
-app.component('my-view', MyView);
-```
-
-### 3. Add Route in AppLayout.js
-
-```javascript
-// ui/js/components/AppLayout.js
-
-// Add to navItems array
-{ id: 'my-view', label: 'My View', icon: 'star' }
-
-// Add to template
-<my-view v-if="currentView === 'my-view'"></my-view>
-```
-
-### 4. Include in index.html
-
-```html
-<!-- ui/index.html -->
-<script src="/js/views/MyView.js"></script>
-```
-
-## Adding New API Endpoints
-
-### 1. Add Handler in server.go
-
-```go
-func handleMyEndpoint(w http.ResponseWriter, r *http.Request) {
-    data := map[string]interface{}{
-        "result": "success",
-        "timestamp": time.Now().UTC().Format(time.RFC3339),
-    }
-    
-    w.Header().Set("Content-Type", "application/json")
-    json.NewEncoder(w).Encode(data)
+  ]
 }
 ```
 
-### 2. Register Route in startServer()
+Password resolution order: per-backup `password` > `--password` flag > `GOB_CLI_PASSWORD` env var.
 
-```go
-mux.HandleFunc("/api/my-endpoint", handleMyEndpoint)
-```
+## Backup Flow (per backup, per cycle)
 
-## Adding New Components
+1. Create temp dir
+2. `rsync -a source dest.tmp` (or `cp -a` for local)
+3. Skip if source is empty
+4. SHA256 the file; skip if hash already exists in dest dir
+5. `zip -P password -j archive.zip source` → `{name}_{timestamp}_{sha[:16]}.zip`
+6. List all zips, dedup by SHA (keep newest per SHA), trim to retention count
 
-### 1. Create Component File
+## Scheduler
 
-```javascript
-// ui/js/components/MyComponent.js
-const MyComponent = {
-    props: {
-        title: String,
-        value: [String, Number]
-    },
-    emits: ['update'],
-    template: `
-        <div class="bg-white rounded-xl border p-4">
-            <h3 class="font-semibold">{{ title }}</h3>
-            <p class="text-2xl font-bold">{{ value }}</p>
-            <button @click="$emit('update')">Refresh</button>
-        </div>
-    `
-};
-```
+- Runs immediately on start, then every 1 hour
+- Config is reloaded from disk each cycle (hot-reload: edit config.json, no restart needed)
+- Errors are logged per-backup (non-fatal)
 
-### 2. Register in app.js
+## Daemon Management
 
-```javascript
-app.component('my-component', MyComponent);
-```
+- PID file: `/tmp/gob-cli.pid`
+- Log file: `/tmp/gob-cli.log`
+- `gob-cli start -daemon` forks and writes PID
+- `gob-cli stop` sends SIGTERM
+- `gob-cli status` checks PID + process liveness
 
-### 3. Use in Views
-
-```javascript
-// In any view template
-<my-component title="Status" :value="status"></my-component>
-```
-
-## Agent-First Design Principles
-
-### JSON API Responses
-
-All `/api/*` endpoints must return JSON:
-
-```go
-// Always set content type
-w.Header().Set("Content-Type", "application/json")
-
-// Always return structured response
-response := map[string]interface{}{
-    "status": "success",
-    "data": result,
-    "timestamp": time.Now().UTC().Format(time.RFC3339),
-}
-json.NewEncoder(w).Encode(response)
-```
-
-### Error Responses
-
-Use structured error format:
-
-```go
-func sendError(w http.ResponseWriter, message string, code int) {
-    w.Header().Set("Content-Type", "application/json")
-    w.WriteHeader(code)
-    
-    json.NewEncoder(w).Encode(map[string]interface{}{
-        "error": map[string]interface{}{
-            "code":    code,
-            "message": message,
-            "type":    "http_error",
-        },
-    })
-}
-```
-
-### Output Separation
-
-- **stdout**: JSON data, command results
-- **stderr**: Logs, progress, errors
-- **HTTP**: JSON responses only
-
-```go
-// Data to stdout
-fmt.Println(string(jsonData))
-
-// Logs to stderr
-log.Printf("Processing item %d", i)
-
-// Errors to stderr
-fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-```
-
-### Semantic Exit Codes
-
-```
-0     - Success
-80-89 - User errors (invalid input, permission denied)
-90-99 - Resource errors (not found, already exists)
-100-109 - Integration errors (network, timeout)
-110-119 - Software errors (internal, unexpected)
-```
-
-## Frontend Guidelines
-
-### Vue 3 CDN Pattern
-
-This boilerplate uses Vue 3 from CDN (no build step):
-
-```html
-<!-- Load Vue -->
-<script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
-
-<!-- Access Vue APIs -->
-const { createApp, ref, onMounted } = Vue;
-```
-
-**Benefits:**
-- No npm/webpack required
-- Separate .js files with syntax highlighting
-- Hot-reload by editing files and refreshing
-
-### Component Communication
-
-**Props down, events up:**
-
-```javascript
-// Parent
-<child-component :data="parentData" @update="handleUpdate" />
-
-// Child
-const ChildComponent = {
-    props: { data: Object },
-    emits: ['update'],
-    template: `<button @click="$emit('update')">{{ data.name }}</button>`
-};
-```
-
-**Provide/Inject for global state:**
-
-```javascript
-// In app.js
-provide('status', status);
-
-// In any component
-const status = Vue.inject('status');
-```
-
-### Tailwind CSS
-
-Use Tailwind utilities for all styling:
-
-```html
-<!-- Good -->
-<div class="bg-white rounded-xl border p-4 shadow-sm">
-
-<!-- Bad -->
-<div class="my-card">
-```
-
-Custom CSS only for things Tailwind can't do (animations, transitions).
-
-### Icon System (Lucide)
-
-```html
-<!-- Use data-lucide attribute -->
-<i data-lucide="settings" class="w-5 h-5"></i>
-
-<!-- Re-render after dynamic content -->
-Vue.onMounted(() => lucide.createIcons());
-Vue.onUpdated(() => lucide.createIcons());
-```
-
-## Common Pitfalls
-
-### Go
-
-1. **embed paths are relative to go.mod** - `//go:embed ui/*` expects `ui/` at root
-2. **Don't embed test files** - Use `//go:ignore` or separate directory
-3. **File server needs fs.Sub** - Extract subdirectory before serving
-
-```go
-// Correct way to serve embedded subdirectory
-uiSub, _ := fs.Sub(uiFiles, "ui")
-fileServer := http.FileServer(http.FS(uiSub))
-```
-
-### Vue 3 CDN
-
-1. **Component order matters** - Load dependencies before dependents
-2. **Call lucide.createIcons()** after dynamic content changes
-3. **Use composition API** - `setup()` returns, not Options API
-
-### go:embed
-
-1. **Files are read at compile time** - Changes require rebuild
-2. **Directory must exist** - Build fails if `ui/` missing
-3. **Hidden files included** - Use `.gitignore` patterns carefully
-
-## Development Workflow
-
-### Adding a Feature
-
-1. **Plan API endpoint** - Define JSON response structure
-2. **Add Go handler** in `server.go`
-3. **Create Vue component** in `js/components/` or `js/views/`
-4. **Register component** in `app.js`
-5. **Add navigation** if new view
-6. **Test both CLI and UI**
-
-### Testing Checklist
-
-- [ ] `go run .` starts server
-- [ ] UI loads at `http://localhost:8080/`
-- [ ] API returns JSON at `/api/status`
-- [ ] New views render correctly
-- [ ] Mobile responsive (test at 375px width)
-- [ ] No console errors in browser
-- [ ] Binary compiles: `./build.sh`
-- [ ] Binary size reasonable (< 10MB)
-
-## Extending the Boilerplate
-
-### Adding Backend Dependencies
+## Deployment
 
 ```bash
-go get github.com/some/package
+# Build
+GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o gob-cli .
+
+# Copy to target
+scp gob-cli user@host:/usr/local/bin/gob-cli
+
+# Systemd service (optional)
+cat > /etc/systemd/system/gob-cli.service << 'EOF'
+[Unit]
+Description=gob-cli backup daemon
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/local/bin/gob-cli start -password 'YOUR_PASSWORD'
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl enable --now gob-cli
 ```
 
-### Adding Frontend Libraries
+## Known Caveats & Pitfalls
 
-Add CDN script to `ui/index.html`:
+- **zip dependency**: Requires `zip` command on PATH. Install with `apt install zip` or equivalent. The `archive/zip` Go stdlib doesn't support encryption, so we shell out.
+- **rsync over SSH**: Source host must be resolvable and SSH-configured (key auth) for the user running gob-cli.
+- **Password in process args**: `--password` flag appears in `ps aux`. Safer: set `GOB_CLI_PASSWORD` env var, or put passwords in the config file (config is mode 0644, not restricted — consider chmod 600 for single-user systems).
+- **Retention is by unique SHA, not by age**: If the file changes daily, you get up to N zips. If it never changes, you get 1 zip regardless of retention count.
+- **Zip `-P` uses legacy PKWARE encryption**: This is NOT AES. It obfuscates but is cryptographically weak. For sensitive data, combine with filesystem-level encryption (LUKS, eCryptfs).
+- **Temp files**: `/tmp/gob-*` temp dirs are cleaned up each cycle via deferred `os.RemoveAll`. If gob-cli is SIGKILL'd during a backup cycle, stale temp dirs may remain.
+- **No concurrent backup protection**: If two gob-cli instances run simultaneously (e.g. two systemd restarts overlapping), they may interfere via overlapping temp dirs or zip filenames. The PID file provides basic singleton protection for the daemon, but the foreground mode has no such guard.
+- **Logs go to stdout/stderr**: In daemon mode, these are captured in `/tmp/gob-cli.log`. Set up logrotate for production use.
 
-```html
-<script src="https://unpkg.com/some-lib@latest"></script>
+## Adding a Feature
+
+1. Add new fields to `BackupConfig` in `config.go`
+2. Add handler in `main.go` for any new CLI flags
+3. Wire into the backup loop in `backup.go` or `scheduler.go`
+4. Update the JSON config schema in `README.md` and this file
+
+## Testing
+
+```bash
+# Quick smoke test
+mkdir -p ~/.config/gob-cli
+cat > ~/.config/gob-cli/config.json << 'EOF'
+{ "backups": [{"name": "test","source": "/etc/hostname","dest": "/tmp/gob-test","method": "copy","password": "test","retention": 3,"enabled": true}] }
+EOF
+gob-cli start   # runs one cycle then blocks (Ctrl+C)
+ls /tmp/gob-test/
+unzip -P test -t /tmp/gob-test/*.zip
 ```
-
-### Splitting Go Files
-
-If a file exceeds 500 LOC:
-
-1. Identify logical section
-2. Create new file in same package
-3. Move code
-4. Verify: `go build .`
-
-Example split for `server.go`:
-```
-server.go        - Main server setup
-handlers.go      - HTTP handler functions
-embed.go         - Embedded filesystem setup
-```
-
-## References
-
-- [Go embed package](https://pkg.go.dev/embed)
-- [Vue 3 CDN usage](https://vuejs.org/guide/quick-start.html#using-vue-from-cdn)
-- [Tailwind CSS CDN](https://tailwindcss.com/docs/installation/play-cdn)
-- [Lucide Icons](https://lucide.dev/guide/installation)
-- [Agent-friendly CLI design](https://clig.dev/)

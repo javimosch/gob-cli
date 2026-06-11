@@ -1,136 +1,116 @@
-# boilerplate-cli-ui-go-v2-vue
+# gob-cli — Go Backups
 
-Go CLI with embedded Vue 3 web UI. Single binary, no runtime dependencies.
-Part of [SuperCLI](https://github.com/javimosch/supercli) - build CLI/UI plugins fast for 2026.
-| Stack | Repo | Binary | SDK Size |
-|-------|------|--------|----------|
-| Go + inline HTML | [boilerplate-cli-ui-go](https://github.com/javimosch/boilerplate-cli-ui-go) | ~5MB | ~150MB |
-| **Go + Vue 3 CDN** | **boilerplate-cli-ui-go-v2-vue** | **~5MB** |
-| Go + React 18 CDN | [boilerplate-cli-ui-go-v2-react](https://github.com/javimosch/boilerplate-cli-ui-go-v2-react) | ~5MB | ~150MB |
-| Deno + vanilla JS | [boilerplate-cli-ui-deno](https://github.com/javimosch/boilerplate-cli-ui-deno) | ~76MB | ~100MB |
-| Node.js + vanilla JS | [boilerplate-cli-ui-node](https://github.com/javimosch/boilerplate-cli-ui-node) | ~123MB | ~500MB+ |
-| Python + React CDN | [boilerplate-cli-ui-python](https://github.com/javimosch/boilerplate-cli-ui-python) | ~10MB | ~300MB |
-| Rust + vanilla JS | [boilerplate-cli-ui-rust](https://github.com/javimosch/boilerplate-cli-ui-rust) | ~1.1MB | ~800MB |
-| .NET 8 + Vue 3 | [boilerplate-cli-ui-dotnet](https://github.com/javimosch/boilerplate-cli-ui-dotnet) | ~89MB | ~600MB |
-| C++ + Vue 3 | [boilerplate-cli-ui-cpp](https://github.com/javimosch/boilerplate-cli-ui-cpp) | ~493KB | ~2GB+ |
-| Nim + Vue 3 | [boilerplate-cli-ui-nim](https://github.com/javimosch/boilerplate-cli-ui-nim) | ~364KB | ~50MB |
-| Zig + Vue 3 | [boilerplate-cli-ui-zig](https://github.com/javimosch/boilerplate-cli-ui-zig) | ~190KB | ~50MB |
-| Dart + Vue 3 | [boilerplate-cli-ui-dart](https://github.com/javimosch/boilerplate-cli-ui-dart) | ~6.4MB | ~400MB |
-|| V + Vue 3 | [boilerplate-cli-ui-v](https://github.com/javimosch/boilerplate-cli-ui-v) | ~1.2MB | ~5MB |
-|| Crystal + Vue 3 | [boilerplate-cli-ui-crystal](https://github.com/javimosch/boilerplate-cli-ui-crystal) | ~3.1MB | ~50MB |
-## Architecture
-```
-boilerplate-cli-ui-go-v2/
-├── main.go           # CLI entry point (start, stop, status, version)
-├── server.go         # HTTP server with go:embed for UI files
-├── daemon.go         # Daemon management (pid file, signals)
-├── ui/               # Frontend (embedded at compile time)
-│   ├── index.html    # Entry point (Vue 3 from CDN)
-│   ├── css/
-│   │   └── app.css
-│   └── js/
-│       ├── app.js
-│       ├── components/
-│       │   ├── AppLayout.js
-│       │   ├── Sidebar.js
-│       │   └── StatusCard.js
-│       └── views/
-│           ├── Dashboard.js
-│           └── Settings.js
-├── go.mod
-├── build.sh
-└── README.md
-## Key Feature: `go:embed`
-Frontend files are **separate** but **embedded into the binary** at compile time:
-```go
-//go:embed ui/*
-var uiFiles embed.FS
-**Benefits:**
-- Single binary output (no runtime file dependencies)
-- Separate HTML/CSS/JS files (proper syntax highlighting)
-- No build step for frontend (CDN-based Vue/React)
-- Hot-reload during development (serve from disk)
-## Build
+Scheduled rsync + encrypted zip archiver daemon. Backs up files from remote hosts (or local paths) on a schedule, stores each unique content as a password-protected zip, and prunes old versions.
+
+## Install
+
 ```bash
-chmod +x build.sh
+# Download from releases
+curl -sSL https://github.com/javimosch/gob-cli/releases/latest/download/gob-cli-linux-amd64 -o /usr/local/bin/gob-cli
+chmod +x /usr/local/bin/gob-cli
+
+# Or build from source
+git clone https://github.com/javimosch/gob-cli.git
+cd gob-cli
 ./build.sh
-Output: Single binary `boilerplate-cli-ui-go-v2`
-## Usage
-# Start server (foreground)
-./boilerplate-cli-ui-go-v2 start
-# Start on custom port
-./boilerplate-cli-ui-go-v2 start -port 3000
-# Start as daemon
-./boilerplate-cli-ui-go-v2 start -daemon
-# Stop daemon
-./boilerplate-cli-ui-go-v2 stop
-# Check status
-./boilerplate-cli-ui-go-v2 status
-## API Endpoints
-| Endpoint | Description |
-|----------|-------------|
-| `GET /` | Web UI |
-| `GET /api/status` | Server status (JSON) |
-| `GET /api/health` | Health check (JSON) |
-## Frontend Stack
-- **Vue 3** (CDN) - Reactive UI
-- **Tailwind CSS** (CDN) - Utility-first styling
-- **Lucide Icons** (CDN) - Icon library
-- **Hashbang routing** - `#/dashboard`, `#/settings`
-No npm, no build step. Just open `ui/index.html` in your editor.
-## Hashbang Routing
-Routes use hashbang URLs:
-- `http://localhost:8080/#/dashboard` - Dashboard view
-- `http://localhost:8080/#/settings` - Settings view
-- `http://localhost:8080/` - Defaults to dashboard
-## Development
-### Option 1: Edit embedded files
-1. Edit files in `ui/`
-2. Run `go run .` (files are re-embedded each run)
-3. Refresh browser
-### Option 2: Serve from disk (faster)
-For development, you can serve files directly from disk:
-// In server.go, temporarily replace:
-// uiSub, _ := fs.Sub(uiFiles, "ui")
-// fileServer := http.FileServer(http.FS(uiSub))
-// With:
-fileServer := http.FileServer(http.Dir("ui"))
-This allows hot-reload without recompiling.
-## Adding New Views
-1. Create `ui/js/views/MyView.js`:
-```javascript
-const MyView = {
-    template: `
-        <div>
-            <h2>My View</h2>
-            <!-- Your content -->
-        </div>
-    `,
-    setup() {
-        // Composition API logic
+```
+
+## Quick Start
+
+```bash
+# Create a backup config
+mkdir -p ~/.config/gob-cli
+cat > ~/.config/gob-cli/config.json << 'EOF'
+{
+  "backups": [
+    {
+      "name": "my-env",
+      "source": "myserver:/path/to/.env",
+      "dest": "/home/user/gob-backups",
+      "method": "rsync",
+      "password": "my-secret",
+      "retention": 7,
+      "enabled": true
     }
-};
-2. Register in `ui/js/app.js`:
-app.component('my-view', MyView);
-3. Add route in `ui/js/components/AppLayout.js`:
-// Add to navItems array
-{ id: 'my-view', label: 'My View', icon: 'star' }
-// Add to template
-<my-view v-if="currentView === 'my-view'"></my-view>
-## Adding New API Endpoints
-1. Add handler in `server.go`:
-func handleMyEndpoint(w http.ResponseWriter, r *http.Request) {
-    w.Header().Set("Content-Type", "application/json")
-    json.NewEncoder(w).Encode(map[string]string{"hello": "world"})
+  ]
 }
-2. Register in `startServer()`:
-mux.HandleFunc("/api/my-endpoint", handleMyEndpoint)
-## Comparison with v1
-| Aspect | v1 (boilerplate-cli-ui-go) | v2 (this) |
-|--------|---------------------------|-----------|
-| HTML location | String literal in .go file | Separate `ui/` directory |
-| Syntax highlighting | No | Yes |
-| Component separation | No | Yes (js/components/) |
-| Scalability | Poor | Good |
-| Binary output | Single | Single |
-| Frontend framework | Inline HTML | Vue 3 (CDN) |
+EOF
+
+# Run once (foreground)
+gob-cli start
+
+# Run as background daemon
+gob-cli start -daemon
+
+# Run with status UI on port 8080
+gob-cli start -port 8080
+
+# With master password (fallback for all backups)
+gob-cli start -daemon -password 'master-pass'
+
+# Or via env
+export GOB_CLI_PASSWORD='master-pass'
+gob-cli start -daemon
+```
+
+## Commands
+
+| Command   | Description                   |
+|-----------|-------------------------------|
+| `start`   | Start backup daemon           |
+| `stop`    | Stop daemon                   |
+| `status`  | Check if daemon is running    |
+| `version` | Show version                  |
+| `help`    | Show help                     |
+
+## Config
+
+`~/.config/gob-cli/config.json`
+
+```json
+{
+  "backups": [
+    {
+      "name": "my-env",
+      "source": "server:/remote/path",
+      "dest": "/home/user/gob-backups",
+      "method": "rsync",
+      "password": "zip-encryption-password",
+      "retention": 7,
+      "schedule": "@hourly",
+      "enabled": true
+    }
+  ]
+}
+```
+
+| Field       | Description                                   | Default     |
+|-------------|-----------------------------------------------|-------------|
+| `name`      | Display name for the backup                   | required    |
+| `source`    | `host:path` (rsync over SSH) or `/local/path` | required    |
+| `dest`      | Local directory for zip archives              | `~/gob-backups/<name>` |
+| `method`    | `rsync` or `copy`                             | `rsync`     |
+| `password`  | Per-backup zip encryption password            | (master)    |
+| `retention` | Max unique versions to keep                   | `7`         |
+| `schedule`  | `@hourly` (only supported value)              | `@hourly`   |
+| `enabled`   | Toggle this backup on/off                     | `true`      |
+
+Passwords are resolved in order: per-backup `password` > `--password` flag > `GOB_CLI_PASSWORD` env var.
+
+## How It Works
+
+1. Every hour, the scheduler checks each enabled backup
+2. Rsync pulls the file from source to a temp directory
+3. SHA256 is computed — if the content is new, a password-protected zip is created
+4. Zips are named `{name}_{timestamp}_{sha[:16]}.zip`
+5. Retention enforcement removes the oldest unique-SHA zips beyond the limit
+
+## Requirements
+
+- `rsync` (for remote sources over SSH)
+- `zip` (for password-protected archives)
+- SSH key access to remote hosts (for rsync over SSH)
+
+## License
+
+MIT
