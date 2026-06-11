@@ -121,7 +121,7 @@ func startServer(port int) {
 
 	server = &http.Server{
 		Addr:    addr,
-		Handler: basicAuth(mux),
+		Handler: rateLimitMiddleware(basicAuth(mux)),
 	}
 
 	log.Printf("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")

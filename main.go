@@ -41,6 +41,7 @@ func handleStart() {
 	password := startCmd.String("password", "", "Master password for zip encryption (overrides env/config)")
 	bind := startCmd.String("bind", "", "Bind address (default 127.0.0.1, use 0.0.0.0 for all interfaces)")
 	user := startCmd.String("user", "", "Basic auth username for the UI")
+	rateLimit := startCmd.Int("rate-limit", 30, "Max requests per minute per IP (0 = unlimited)")
 	startCmd.Parse(os.Args[2:])
 
 	if *password != "" {
@@ -60,6 +61,19 @@ func handleStart() {
 	if envUser := os.Getenv("GOB_CLI_USER"); envUser != "" {
 		os.Setenv("GOB_CLI_USER", envUser)
 	}
+
+	if *rateLimit > 0 {
+		globalRateLimiter.setLimit(*rateLimit)
+	}
+	// Env override for daemon child process
+	if rl := os.Getenv("GOBCLI_RATE_LIMIT"); rl != "" {
+		var n int
+		if _, err := fmt.Sscanf(rl, "%d", &n); err == nil && n > 0 {
+			globalRateLimiter.setLimit(n)
+		}
+	}
+	// Persist to env for daemon child
+	os.Setenv("GOBCLI_RATE_LIMIT", fmt.Sprintf("%d", *rateLimit))
 
 	if *daemon {
 		startDaemon(*port)
@@ -99,6 +113,7 @@ func printHelp() {
 	fmt.Println("  -daemon         Run as daemon in background")
 	fmt.Println("  -password str   Master password for zip encryption")
 	fmt.Println("  -user str       Basic auth username for UI")
+	fmt.Println("  -rate-limit n   Max requests/min per IP (default 30, 0 = unlimited)")
 	fmt.Println()
 	fmt.Println("Environment:")
 	fmt.Println("  GOB_CLI_PASSWORD   Master password for zip encryption")
@@ -107,6 +122,11 @@ func printHelp() {
 	fmt.Println()
 	fmt.Println("Config:")
 	fmt.Println("  ~/.config/gob-cli/config.json   JSON backup definitions")
+	fmt.Println()
+	fmt.Println("Rate Limiting:")
+	fmt.Println("  Enabled by default at 30 req/min per IP (sliding window).")
+	fmt.Println("  Set --rate-limit 0 to disable, or --rate-limit N to adjust.")
+	fmt.Println("  Respects X-Forwarded-For / X-Real-IP headers behind proxies.")
 	fmt.Println()
 	fmt.Println("UI Endpoints (when -port is set):")
 	fmt.Println("  GET /                          Web UI to browse/download backups")
@@ -121,6 +141,7 @@ func printHelp() {
 	fmt.Println("  gob-cli start -port 8080 -user admin")
 	fmt.Println("  gob-cli start -daemon -port 8080 -user admin")
 	fmt.Println("  gob-cli start -daemon -password 'mysecret'")
+	fmt.Println("  gob-cli start -rate-limit 10")
 	fmt.Println("  gob-cli stop")
 	fmt.Println("  gob-cli status")
 }

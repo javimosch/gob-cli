@@ -1,6 +1,6 @@
 # gob-cli — Go Backups
 
-Scheduled rsync + encrypted zip archiver daemon. Backs up files from remote hosts (or local paths) on a schedule, stores each unique content as a password-protected zip, and prunes old versions.
+Scheduled rsync + encrypted zip archiver daemon. Backs up files from remote hosts (or local paths) on a schedule, stores each unique content as a password-protected zip, and prunes old versions. Optional authenticated web UI to browse and download archives.
 
 ## Install
 
@@ -48,7 +48,7 @@ gob-cli start -port 8080
 # With master password (fallback for all backups)
 gob-cli start -daemon -password 'master-pass'
 
-# Or via env
+# Via env
 export GOB_CLI_PASSWORD='master-pass'
 gob-cli start -daemon
 ```
@@ -62,6 +62,17 @@ gob-cli start -daemon
 | `status`  | Check if daemon is running    |
 | `version` | Show version                  |
 | `help`    | Show help                     |
+
+### Start Options
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `-port` | `0` | HTTP server port (0 = disabled) |
+| `-bind` | `127.0.0.1` | Bind address (`0.0.0.0` for all interfaces) |
+| `-daemon` | `false` | Run as background daemon |
+| `-password` | `""` | Master password for zip encryption |
+| `-user` | `""` | Basic auth username for UI |
+| `-rate-limit` | `30` | Max requests/minute per IP (0 = unlimited) |
 
 ## Config
 
@@ -84,18 +95,53 @@ gob-cli start -daemon
 }
 ```
 
-| Field       | Description                                   | Default     |
-|-------------|-----------------------------------------------|-------------|
-| `name`      | Display name for the backup                   | required    |
-| `source`    | `host:path` (rsync over SSH) or `/local/path` | required    |
-| `dest`      | Local directory for zip archives              | `~/gob-backups/<name>` |
-| `method`    | `rsync` or `copy`                             | `rsync`     |
-| `password`  | Per-backup zip encryption password            | (master)    |
-| `retention` | Max unique versions to keep                   | `7`         |
-| `schedule`  | `@hourly` (only supported value)              | `@hourly`   |
-| `enabled`   | Toggle this backup on/off                     | `true`      |
+| Field | Description | Default |
+|-------|-------------|---------|
+| `name` | Display name for the backup | required |
+| `source` | `host:path` (rsync over SSH) or `/local/path` | required |
+| `dest` | Local directory for zip archives | `~/gob-backups/<name>` |
+| `method` | `rsync` or `copy` | `rsync` |
+| `password` | Per-backup zip encryption password | (master) |
+| `retention` | Max unique versions to keep | `7` |
+| `schedule` | `@hourly` (only supported value) | `@hourly` |
+| `enabled` | Toggle this backup on/off | `true` |
 
 Passwords are resolved in order: per-backup `password` > `--password` flag > `GOB_CLI_PASSWORD` env var.
+
+## Web UI
+
+Start with `-port` to enable the HTTP server:
+
+```bash
+gob-cli start -port 8080 -user admin
+```
+
+The UI provides:
+- **Browse** backup targets with expandable archive lists
+- **Download** zip archives with one click
+- **Status** dashboard with uptime, archive count, total size
+- **Basic auth** protection when `-user` is set
+
+### API Endpoints
+
+| Endpoint | Description |
+|----------|-------------|
+| `GET /` | Web UI |
+| `GET /api/status` | Server status |
+| `GET /api/health` | Health check |
+| `GET /api/backups` | All backups + archives |
+| `GET /api/backups/{name}` | Archives for a backup |
+| `GET /api/backups/{name}/{file}` | Download an archive |
+
+### Rate Limiting
+
+Per-IP sliding window rate limiting protects the UI and API from brute force attacks:
+
+- Default: **30 requests/minute per IP**
+- Configure with `--rate-limit N` or `--rate-limit 0` to disable
+- Returns `429 Too Many Requests` with `Retry-After: 60` header
+- Respects `X-Forwarded-For` and `X-Real-IP` headers behind proxies
+- Stale entries are purged every 5 minutes
 
 ## How It Works
 

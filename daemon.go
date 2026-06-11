@@ -41,6 +41,10 @@ func startDaemon(port int) {
 	if port > 0 {
 		args = append(args, fmt.Sprintf("-port=%d", port))
 	}
+	// Pass rate-limit to child process via env
+	if rl := os.Getenv("GOBCLI_RATE_LIMIT"); rl != "" {
+		env = append(env, "GOBCLI_RATE_LIMIT="+rl)
+	}
 
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Env = env
